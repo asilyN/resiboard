@@ -1,57 +1,101 @@
-# Sample Hardhat 3 Project (`node:test` and `viem`)
+# ResiBoard
 
-This project showcases a Hardhat 3 project using the native Node.js test runner (`node:test`) and the `viem` library for Ethereum interactions.
+A Mini-dApp for rental agreements. The landlord creates an agreement with a hash of the
+lease document. The tenant checks the hash and locks the security deposit in the contract.
+At the end of the lease, one party proposes how to split the deposit. The other party
+either rejects it (and either side proposes again) or approves it, and the contract pays
+both out.
 
-To learn more about Hardhat 3, please visit the [Getting Started guide](https://hardhat.org/docs/getting-started#getting-started-with-hardhat-3). To share your feedback, join our [Hardhat 3](https://hardhat.org/hardhat3-telegram-group) Telegram group or [open an issue](https://github.com/NomicFoundation/hardhat/issues/new) in our GitHub issue tracker.
+Built with Hardhat 2 (JavaScript project) and Solidity `^0.8.24`. Runs on a local Hardhat
+node only; use test accounts, never a real private key or real ETH.
 
-## Project Overview
+## Functions
 
-This example project includes:
+| Function | Who may call | What it changes | Returns |
+| --- | --- | --- | --- |
+| `createAgreement(tenant, documentHash, depositAmount)` | Landlord (any account, becomes the landlord) | Stores a new agreement in `Created` state | New agreement id |
+| `signAndDeposit(id, verifiedHash)` + exact deposit as `value` | The agreement's tenant | Locks the deposit; state becomes `Active` | — |
+| `proposeSettlement(id, tenantRefund, landlordPayout)` | Landlord or tenant | Stores a pending split (must add up to the deposit) | — |
+| `rejectSettlement(id)` | Landlord or tenant (rejects the other's proposal or withdraws their own) | Clears the pending proposal so either side can propose again | — |
+| `approveSettlement(id, expectedRefund, expectedPayout)` | The other party | Pays out the split; state becomes `Settled` | — |
+| `cancelAgreement(id)` | Landlord, before the deposit | State becomes `Cancelled` | — |
+| `getAgreementsOf(account)` | Anyone (free read) | Nothing | Ids where the account is landlord or tenant |
 
-- A simple Hardhat configuration file.
-- Foundry-compatible Solidity unit tests.
-- TypeScript integration tests using [`node:test`](https://nodejs.org/api/test.html), the new Node.js native test runner, and [`viem`](https://viem.sh/).
-- Examples demonstrating how to connect to different types of networks, including locally simulating OP mainnet.
+Reads: `agreementCount()`, `agreements(id)`, `getAgreementsOf(account)`.
+States: `0` Created, `1` Active, `2` Settled, `3` Cancelled.
 
-## Usage
+Bad input is rejected with custom errors, for example `NotTenant()`, `HashMismatch()`,
+`WrongDepositAmount(expected, sent)` and `WrongState(expected, actual)`; the full list is
+at the top of `contracts/ResiBoard.sol`.
 
-### Running Tests
+## Run it
 
-To run all the tests in the project, execute the following command:
-
-```shell
-npx hardhat test
-```
-
-You can also selectively run the Solidity or `node:test` tests:
-
-```shell
-npx hardhat test solidity
-npx hardhat test nodejs
-```
-
-### Make a deployment to Sepolia
-
-This project includes an example Ignition module to deploy the contract. You can deploy this module to a locally simulated chain or to Sepolia.
-
-To run the deployment to a local chain:
+Requires Node.js (LTS).
 
 ```shell
-npx hardhat ignition deploy ignition/modules/Counter.ts
+npm install
+npm run compile
 ```
 
-To run the deployment to Sepolia, you need an account with funds to send the transaction. The provided Hardhat configuration includes a Configuration Variable called `SEPOLIA_PRIVATE_KEY`, which you can use to set the private key of the account you want to use.
-
-You can set the `SEPOLIA_PRIVATE_KEY` variable using the `hardhat-keystore` plugin or by setting it as an environment variable.
-
-To set the `SEPOLIA_PRIVATE_KEY` config variable using `hardhat-keystore`:
+Terminal 1, start the local node (keep it running):
 
 ```shell
-npx hardhat keystore set SEPOLIA_PRIVATE_KEY
+npm run node
 ```
 
-After setting the variable, you can run the deployment with the Sepolia network:
+Terminal 2, deploy and open the console:
 
 ```shell
-npx hardhat ignition deploy --network sepolia ignition/modules/Counter.ts
+npm run deploy:local
+npm run console
 ```
+
+The local node resets when it stops, so redeploy every time you restart it. On a fresh
+node the contract address is `0x5FbDB2315678afecb367f032d93F642f64180aa3`; use the address
+the deploy command prints if it differs.
+
+## Demo (Hardhat console)
+
+```js
+const [landlord, tenant] = await ethers.getSigners();
+const c = await ethers.getContractAt("ResiBoard", "0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const hash = ethers.keccak256(ethers.toUtf8Bytes("lease.pdf"));
+const deposit = ethers.parseEther("1");
+
+// 1. Landlord creates the agreement
+await c.createAgreement(tenant.address, hash, deposit);
+await c.agreementCount();
+
+// 2. Tenant verifies the hash and locks the deposit
+await c.connect(tenant).signAndDeposit(1, hash, { value: deposit });
+await ethers.provider.getBalance(c.target);   // 1 ETH held by the contract
+
+// 3. Landlord asks to keep everything; tenant rejects it
+await c.proposeSettlement(1, 0, deposit);
+await c.connect(tenant).rejectSettlement(1);
+
+// Landlord proposes 0.7 back to the tenant, 0.3 to the landlord; tenant approves
+await c.proposeSettlement(1, ethers.parseEther("0.7"), ethers.parseEther("0.3"));
+await c.connect(tenant).approveSettlement(1, ethers.parseEther("0.7"), ethers.parseEther("0.3"));
+(await c.agreements(1)).state;                // 2n = Settled
+await ethers.provider.getBalance(c.target);   // 0
+
+// Optional: cancel before a deposit
+await c.createAgreement(tenant.address, hash, deposit);
+await c.cancelAgreement(2);
+(await c.agreements(2)).state;                // 3n = Cancelled
+
+// "My agreements" (free read)
+await c.getAgreementsOf(tenant.address);      // [1n, 2n]
+
+// Input checks (each one reverts with a custom error)
+await c.connect(tenant).signAndDeposit(2, ethers.ZeroHash, { value: deposit }); // WrongState(0, 3): cancelled
+await c.createAgreement(landlord.address, hash, deposit);                       // InvalidTenant()
+await c.createAgreement(tenant.address, ethers.ZeroHash, deposit);              // EmptyDocumentHash()
+```
+
+## Known limitations
+
+- If the two parties never agree on a split, the deposit stays locked: there is no
+  timeout or arbiter yet.
+- Payouts are sent directly; if either transfer fails, the whole settlement reverts.

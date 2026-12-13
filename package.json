@@ -1,13 +1,13 @@
 {
   "name": "resiboard",
   "version": "1.0.0",
-  "description": "This project showcases a Hardhat 3 project using the native Node.js test runner (`node:test`) and the `viem` library for Ethereum interactions.",
-  "main": "index.js",
-  "directories": {
-    "test": "test"
-  },
+  "description": "ResiBoard Mini-dApp: rental agreements with a hashed lease document and a security deposit held in escrow (Hardhat 2, JavaScript).",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "compile": "hardhat compile",
+    "node": "hardhat node",
+    "deploy:local": "hardhat ignition deploy ./ignition/modules/ResiBoard.js --network localhost",
+    "console": "hardhat console --network localhost"
   },
   "keywords": [],
   "author": "",
