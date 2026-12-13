@@ -35,7 +35,6 @@ Requires Node.js (LTS).
 ```shell
 npm install
 npm run compile
-npm test          # runs test/ResiBoard.js (every function and input check)
 ```
 
 Terminal 1, start the local node (keep it running):

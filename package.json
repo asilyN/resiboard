@@ -5,7 +5,6 @@
   "private": true,
   "scripts": {
     "compile": "hardhat compile",
-    "test": "hardhat test",
     "node": "hardhat node",
     "deploy:local": "hardhat ignition deploy ./ignition/modules/ResiBoard.js --network localhost",
     "console": "hardhat console --network localhost"
