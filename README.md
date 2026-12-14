@@ -93,9 +93,3 @@ await c.connect(tenant).signAndDeposit(2, ethers.ZeroHash, { value: deposit }); 
 await c.createAgreement(landlord.address, hash, deposit);                       // InvalidTenant()
 await c.createAgreement(tenant.address, ethers.ZeroHash, deposit);              // EmptyDocumentHash()
 ```
-
-## Known limitations
-
-- If the two parties never agree on a split, the deposit stays locked: there is no
-  timeout or arbiter yet.
-- Payouts are sent directly; if either transfer fails, the whole settlement reverts.
